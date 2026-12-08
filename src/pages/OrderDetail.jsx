@@ -139,7 +139,7 @@ const OrderDetail = () => {
           title: product.title || line.title || { he: "", en: "" },
           image: product.image ?? line.image,
           quantity: Number(line.quantity) || 1,
-          // מוצר במחיר קבוע (בלי טווח) אין לסוכן איך לשנות, ולכן הוא חוזר למחיר העדכני.
+          // מוצר במחיר קבוע (בלי טווח) נטען במחיר העדכני; הסוכן יכול לשנות אותו בסל.
           unitPrice: min !== max ? Number(line.price) : min,
           allowedMin: min,
           allowedMax: max,

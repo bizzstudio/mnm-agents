@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FiTrash2, FiArrowRight, FiFileText, FiMinus, FiPlus, FiAlertTriangle, FiEdit2 } from "react-icons/fi";
+import { FiTrash2, FiArrowRight, FiFileText, FiMinus, FiPlus, FiAlertTriangle, FiEdit2, FiPlusCircle } from "react-icons/fi";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { createOrder, resubmitOrder } from "@/api/orders";
@@ -142,8 +142,8 @@ const CartReview = () => {
           <p className="flex items-start gap-2 text-sm font-semibold text-gray-800">
             <FiEdit2 className="mt-0.5 shrink-0" />
             <span>
-              ההצעה לא אושרה במשרד. תקן את המחירים או המוצרים ושמור — היא תעודכן באותו מספר
-              ותישלח שוב לאישור.
+              ההצעה לא אושרה במשרד. אפשר לתקן מחירים וכמויות, להסיר מוצרים או להוסיף מוצרים
+              חדשים מהקטלוג. בשמירה ההצעה תעודכן באותו מספר ותישלח שוב לאישור.
             </span>
           </p>
           {cart.editSkipped > 0 && (
@@ -153,17 +153,22 @@ const CartReview = () => {
                 : `${cart.editSkipped} מוצרים מההצעה כבר לא זמינים בקטלוג והוסרו.`}
             </p>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              clear();
-              navigate(`/orders/${editingOrderId}`);
-            }}
-            disabled={submitting}
-            className="btn-secondary text-sm mt-3"
-          >
-            ביטול העריכה
-          </button>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <Link to="/catalog" className="btn-primary text-sm">
+              <FiPlusCircle /> הוספת מוצרים
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                clear();
+                navigate(`/orders/${editingOrderId}`);
+              }}
+              disabled={submitting}
+              className="btn-secondary text-sm"
+            >
+              ביטול העריכה
+            </button>
+          </div>
         </div>
       )}
 
@@ -175,6 +180,9 @@ const CartReview = () => {
             const title = i.title?.he || i.title?.en || "—";
             const lineTotal = round2(i.unitPrice * i.quantity);
             const hasRange = i.allowedMin !== i.allowedMax;
+            // בעריכת הצעה שחזרה מהמשרד הסוכן מתקן מחיר גם במוצר במחיר קבוע;
+            // מחיר מחוץ לטווח פשוט מעביר את השורה שוב לאישור.
+            const canEditPrice = hasRange || !!editingOrderId;
             const outOfRange = outOfRangeOf(i.unitPrice, i.allowedMin, i.allowedMax);
 
             return (
@@ -230,7 +238,7 @@ const CartReview = () => {
                     />
                   </div>
 
-                  {hasRange && (
+                  {canEditPrice && (
                     <div>
                       <p className="text-xs text-gray-500 mb-1">מחיר ליחידה</p>
                       <div className="inline-flex items-center bg-white rounded-xl border border-gray-200 overflow-hidden h-11">
@@ -290,6 +298,13 @@ const CartReview = () => {
               </div>
             );
           })}
+
+          <Link
+            to="/catalog"
+            className="card p-3 flex items-center justify-center gap-2 text-brand-dark font-semibold border-dashed hover:bg-brand-superLight"
+          >
+            <FiPlusCircle /> הוספת מוצרים נוספים להצעה
+          </Link>
 
           <div className="card p-4">
             <label className="block">
