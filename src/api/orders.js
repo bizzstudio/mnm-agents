@@ -34,21 +34,41 @@ export const fetchQuoteHtml = async (id) => {
   return data;
 };
 
-// ה-PDF נשלף כ-blob דרך axios (ולא ע"י פתיחת URL בטאב חדש), כי ה-Authorization
-// נשלח ב-header — כתובת "עירומה" בטאב חדש תחזור 401.
-export const downloadQuotePdf = async (id, fileName) => {
-  const { data: blob } = await client.get(`/agent/orders/${id}/pdf`, {
-    responseType: "blob",
-  });
+// הורדת קובץ שנשלף כ-blob דרך axios (ולא ע"י פתיחת URL בטאב חדש), כי
+// ה-Authorization נשלח ב-header — כתובת "עירומה" בטאב חדש תחזור 401.
+// בשגיאה התשובה מגיעה גם היא כ-blob, ולכן ממירים אותה חזרה ל-JSON כדי
+// שההודעה מהשרת (למשל "ממתין לאישור מחירים") תוצג למשתמש.
+const downloadBlob = async (path, fileName) => {
+  let blob;
+  try {
+    ({ data: blob } = await client.get(path, { responseType: "blob" }));
+  } catch (err) {
+    const data = err?.response?.data;
+    if (data instanceof Blob) {
+      try {
+        err.response.data = JSON.parse(await data.text());
+      } catch {
+        /* לא JSON — משאירים כמו שהוא */
+      }
+    }
+    throw err;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = fileName || `הצעת-מחיר-${id}.pdf`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 };
+
+export const downloadQuotePdf = (id, fileName) =>
+  downloadBlob(`/agent/orders/${id}/pdf`, fileName || `הצעת-מחיר-${id}.pdf`);
+
+// קובץ אקסל של ההצעה — אותם נתונים וסכומים כמו ה-PDF.
+export const downloadQuoteExcel = (id, fileName) =>
+  downloadBlob(`/agent/orders/${id}/xlsx`, fileName || `הצעת-מחיר-${id}.xlsx`);
 
 // שליחת ההצעה ללקוח במייל (עם PDF מצורף וקישור לאישור).
 export const sendQuoteToCustomer = async (id, { email, message } = {}) => {

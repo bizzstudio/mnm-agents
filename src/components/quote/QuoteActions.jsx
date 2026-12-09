@@ -1,12 +1,12 @@
-// שורת הפעולות של הצעת מחיר: הדפסה, קובץ PDF, שליחה ללקוח.
+// שורת הפעולות של הצעת מחיר: הדפסה, קובץ PDF, קובץ אקסל, שליחה ללקוח.
 //
-// מרוכז בקומפוננטה אחת כי אותן שלוש פעולות מופיעות גם במסך ההצעה וגם במסך
+// מרוכז בקומפוננטה אחת כי אותן פעולות מופיעות גם במסך ההצעה וגם במסך
 // "ההצעה נשמרה". ההדפסה עוברת דרך iframe (ולא חלון קופץ) — ראה
 // utils/printDocument. אם ההדפסה נחסמה, נופלים להורדת PDF ומסבירים למשתמש.
 
 import { useState } from "react";
-import { FiPrinter, FiDownload, FiSend } from "react-icons/fi";
-import { fetchQuoteHtml, downloadQuotePdf } from "@/api/orders";
+import { FiPrinter, FiDownload, FiSend, FiGrid } from "react-icons/fi";
+import { fetchQuoteHtml, downloadQuotePdf, downloadQuoteExcel } from "@/api/orders";
 import { printHtmlDocument } from "@/utils/printDocument";
 import SendQuoteModal from "@/components/quote/SendQuoteModal";
 
@@ -23,7 +23,8 @@ const QuoteActions = ({ order, onQuoteChange }) => {
   const [showSend, setShowSend] = useState(false);
 
   const id = order?._id;
-  const fileName = `הצעת-מחיר-${order?.invoice || String(id || "").slice(-6)}.pdf`;
+  const baseName = `הצעת-מחיר-${order?.quote?.number || order?.invoice || String(id || "").slice(-6)}`;
+  const fileName = `${baseName}.pdf`;
 
   const handlePrint = async () => {
     setError("");
@@ -58,14 +59,30 @@ const QuoteActions = ({ order, onQuoteChange }) => {
     }
   };
 
+  const handleExcel = async () => {
+    setError("");
+    setNotice("");
+    setBusy("excel");
+    try {
+      await downloadQuoteExcel(id, `${baseName}.xlsx`);
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button onClick={handlePrint} disabled={!!busy} className="btn-secondary text-sm px-2">
           <FiPrinter /> {busy === "print" ? "מכין..." : "הדפסה"}
         </button>
         <button onClick={handleDownload} disabled={!!busy} className="btn-secondary text-sm px-2">
           <FiDownload /> {busy === "download" ? "מכין..." : "קובץ PDF"}
+        </button>
+        <button onClick={handleExcel} disabled={!!busy} className="btn-secondary text-sm px-2">
+          <FiGrid /> {busy === "excel" ? "מכין..." : "אקסל"}
         </button>
         <button
           onClick={() => setShowSend(true)}
