@@ -9,6 +9,8 @@ import { DEFAULT_PRODUCT_IMAGE, getPrimaryProductImageUrl } from "@/utils/produc
 import { PRICE_TIER_LABELS, OUT_OF_RANGE_LABELS, outOfRangeOf } from "@/utils/priceTiers";
 
 const PRICE_STEP = 0.1;
+const PAGE_SIZE = 60;
+const SEARCH_DEBOUNCE_MS = 350;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
 const ProductCard = ({ product }) => {
@@ -249,6 +251,12 @@ const ProductCatalog = () => {
   const [loadError, setLoadError] = useState("");
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const sentinelRef = useRef(null);
   // מזהה הבקשה האחרונה: תשובה ישנה (למשל של הלקוח הקודם) לא דורסת את החדשה.
   const requestSeq = useRef(0);
 
@@ -256,22 +264,30 @@ const ProductCatalog = () => {
     async (q, cat) => {
       const seq = ++requestSeq.current;
       setLoading(true);
+      setLoadingMore(false);
+      setMoreFailed(false);
       try {
         const res = await listProducts({
           q,
           category: cat || undefined,
           mainCustomerId: activeMainCustomerId || undefined,
           page: 1,
-          limit: 60,
+          limit: PAGE_SIZE,
         });
         if (seq !== requestSeq.current) return;
         setProducts(res?.data || []);
+        setPage(1);
+        setPages(res?.pages || 1);
+        setTotal(res?.total || 0);
         setPriceTier(res?.priceTier || "");
         if (res?.priceTier) rememberCartTier(activeMainCustomerId, res.priceTier);
         setLoadError("");
       } catch (err) {
         if (seq !== requestSeq.current) return;
         setProducts([]);
+        setPage(1);
+        setPages(1);
+        setTotal(0);
         setPriceTier("");
         // 403 = הלקוח שייך למחירון שאינו פתוח לסוכן. מציגים את הסיבה במקום
         // "לא נמצאו מוצרים", שהיה מטעה.
@@ -290,6 +306,55 @@ const ProductCatalog = () => {
   useEffect(() => {
     fetch(submitted, category);
   }, [fetch, submitted, category]);
+
+  // חיפוש תוך כדי הקלדה: בנייד אין כפתור חיפוש, וסוכן שלא לחץ Enter ראה את
+  // הקטלוג הלא-מסונן כשהמילה כתובה בשדה.
+  useEffect(() => {
+    const t = setTimeout(() => setSubmitted(search.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // העמוד הבא מתווסף לרשימה. חיפוש / קטגוריה / לקוח חדשים מקדמים את requestSeq,
+  // ולכן תשובה של הסינון הקודם נזרקת.
+  const loadMore = useCallback(async () => {
+    const seq = requestSeq.current;
+    const next = page + 1;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const res = await listProducts({
+        q: submitted,
+        category: category || undefined,
+        mainCustomerId: activeMainCustomerId || undefined,
+        page: next,
+        limit: PAGE_SIZE,
+      });
+      if (seq !== requestSeq.current) return;
+      setProducts((prev) => {
+        const seen = new Set(prev.map((p) => p._id));
+        return [...prev, ...(res?.data || []).filter((p) => !seen.has(p._id))];
+      });
+      setPage(next);
+      setPages(res?.pages || next);
+    } catch {
+      if (seq === requestSeq.current) setMoreFailed(true);
+    } finally {
+      if (seq === requestSeq.current) setLoadingMore(false);
+    }
+  }, [page, submitted, category, activeMainCustomerId]);
+
+  // טעינת המשך אוטומטית בגלילה. אחרי כשל עוצרים ומציגים כפתור "נסה שוב".
+  const hasMore = page < pages;
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loading || loadingMore || moreFailed) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => entries[0].isIntersecting && loadMore(),
+      { rootMargin: "600px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadingMore, moreFailed, loadMore]);
 
   useEffect(() => {
     let alive = true;
@@ -345,7 +410,11 @@ const ProductCatalog = () => {
           </div>
           <select
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => {
+              // המלל שכבר הוקלד חל מיד יחד עם הקטגוריה, בלי להמתין להשהיה
+              setSubmitted(search.trim());
+              setCategory(e.target.value);
+            }}
             className="field max-w-[180px]"
           >
             <option value="">כל הקטגוריות</option>
@@ -359,6 +428,7 @@ const ProductCatalog = () => {
         {priceTier && (
           <p className="mt-2 text-xs text-gray-500">
             מחירון: <span className="font-semibold text-gray-700">{PRICE_TIER_LABELS[priceTier]}</span>
+            {!loading && ` · ${total.toLocaleString()} מוצרים`}
           </p>
         )}
         {/* הסל הוא עריכה של הצעה קיימת — שלא ייראה כמו הצעה חדשה לאותו לקוח */}
@@ -378,10 +448,23 @@ const ProductCatalog = () => {
       ) : products.length === 0 ? (
         <Empty title="לא נמצאו מוצרים" />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 pt-4 pb-24">
-          {products.map((p) => (
-            <ProductCard key={p._id} product={p} />
-          ))}
+        <div className="pt-4 pb-24">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+            {products.map((p) => (
+              <ProductCard key={p._id} product={p} />
+            ))}
+          </div>
+          {hasMore && (
+            <div ref={sentinelRef} className="py-6 text-center text-sm text-gray-500">
+              {moreFailed ? (
+                <button type="button" onClick={loadMore} className="btn-primary inline-flex">
+                  הטעינה נכשלה — נסה שוב
+                </button>
+              ) : (
+                "טוען מוצרים נוספים…"
+              )}
+            </div>
+          )}
         </div>
       )}
 
